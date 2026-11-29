@@ -8,13 +8,20 @@ def encode_inst(opcode, op):
 JMP, WAIT, SHIFT, SET_PIN, SET_X, PULL, DELAY, INV = range(8)
 
 async def load_instruction(dut, inst6):
-    # Drive inputs on FallingEdge to satisfy Sky130 GL setup/hold timing
     await FallingEdge(dut.clk)
     dut.ui_in.value = (inst6 << 2) | 0x01
     await FallingEdge(dut.clk)
     dut.ui_in.value = (inst6 << 2) | 0x03  # STROBE = 1
     await FallingEdge(dut.clk)
     dut.ui_in.value = (inst6 << 2) | 0x01  # STROBE = 0
+
+async def wait_sck(dut, target_level, timeout=20):
+    for _ in range(timeout):
+        sck = (int(dut.uo_out.value) >> 1) & 1
+        if sck == target_level:
+            return
+        await FallingEdge(dut.clk)
+    raise AssertionError(f"Timeout waiting for SCK={target_level}, uo_out={bin(int(dut.uo_out.value))}")
 
 @cocotb.test()
 async def test_project(dut):
@@ -35,9 +42,9 @@ async def test_project(dut):
     # Slot 1: SET_PIN (op[2]=1 -> SCK=1 only, preserve MOSI)
     # Slot 2: JMP (jump back 2 slots to Slot 0)
     prog = [
-        encode_inst(SHIFT,   0b100),  # Slot 0: auto-pull=1, side=0, in_pin=0
-        encode_inst(SET_PIN, 0b110),  # Slot 1: raise SCK=1 without overwriting MOSI
-        encode_inst(JMP,     0b000),  # Slot 2: loop back 2 slots to Slot 0
+        encode_inst(SHIFT,   0b100),  # Slot 0
+        encode_inst(SET_PIN, 0b110),  # Slot 1
+        encode_inst(JMP,     0b000),  # Slot 2
     ]
 
     for inst in prog:
@@ -46,31 +53,31 @@ async def test_project(dut):
     tx_nib = 0xA
     miso_nib = 0xC
 
-    # Exit PROG_MODE (bit 0 = 0) and present TX nibble 0xA with STROBE=1 (bit 1 = 1)
-    # Change on FallingEdge so setup/hold is met for the next RisingEdge
-    miso_b3 = (miso_nib >> 3) & 1
+    # Exit PROG_MODE (bit 0 = 0) with STROBE = 0 first so Slot 0 cleanly stalls on auto-pull
     await FallingEdge(dut.clk)
+    dut.ui_in.value = 0x00
+    await FallingEdge(dut.clk)
+
+    # Now pulse STROBE=1 with TX nibble 0xA and MISO bit 3 ready for Slot 0
+    miso_b3 = (miso_nib >> 3) & 1
     dut.ui_in.value = (tx_nib << 4) | (miso_b3 << 2) | 0x02
     await FallingEdge(dut.clk)
-    dut.ui_in.value = (miso_b3 << 2)  # Drop STROBE; Slot 0 executed on the previous RisingEdge
+    dut.ui_in.value = (miso_b3 << 2)  # Drop STROBE; Slot 0 just executed bit 3!
 
     mosi_captured = 0
     for bit_idx in range(4):
-        # Sample on FallingEdge after Slot 1 raises SCK (uo_out[1] == 1)
-        while ((int(dut.uo_out.value) >> 1) & 1) == 0:
-            await FallingEdge(dut.clk)
-
+        # Wait for Slot 1 to raise SCK=1, then sample MOSI
+        await wait_sck(dut, 1)
         mosi_bit = int(dut.uo_out.value) & 1
         mosi_captured = (mosi_captured << 1) | mosi_bit
 
-        # Prepare next MISO bit on ui_in[2] on FallingEdge before the next SHIFT cycle
+        # Prepare next MISO bit on ui_in[2] before Slot 0 runs again
         next_miso = (miso_nib >> (2 - bit_idx)) & 1 if bit_idx < 3 else 0
         dut.ui_in.value = (next_miso << 2)
 
+        # For bits 0..2, wait for Slot 0 to lower SCK=0 and shift the next bit
         if bit_idx < 3:
-            await FallingEdge(dut.clk)
-            while ((int(dut.uo_out.value) >> 1) & 1) == 1:
-                await FallingEdge(dut.clk)
+            await wait_sck(dut, 0)
 
     await FallingEdge(dut.clk)
     rx_nib = (int(dut.uo_out.value) >> 4) & 0xF
