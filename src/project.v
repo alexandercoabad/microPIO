@@ -76,7 +76,10 @@ module tt_um_micro_pio (
                         if (op[2] && x_reg != 2'd0)
                             x_reg <= x_reg - 2'd1;
                     end
-                    OP_WAIT: begin end
+
+                    OP_WAIT: begin
+                    end
+
                     OP_SHIFT: begin
                         pio_out[1] <= op[1];
                         if (sr_done && op[2]) begin
@@ -89,24 +92,33 @@ module tt_um_micro_pio (
                             bit_cnt    <= bit_cnt - 2'd1;
                         end
                     end
+
                     OP_SET_PIN: begin
                         if (op[2])
                             pio_out[1] <= op[1];
                         else
                             pio_out <= op[1:0];
                     end
-                    OP_SET_X: x_reg <= op[1:0];
+
+                    OP_SET_X: begin
+                        x_reg <= op[1:0];
+                    end
+
                     OP_PULL: begin
                         sr      <= data_nib;
                         bit_cnt <= 2'd0;
                     end
+
                     OP_DELAY: begin
                         if (x_reg == 2'd0)
                             x_reg <= op[1:0];
                         else
                             x_reg <= x_reg - 2'd1;
                     end
-                    OP_INV: sr <= ~sr;
+
+                    OP_INV: begin
+                        sr <= ~sr;
+                    end
                 endcase
             end
         end
