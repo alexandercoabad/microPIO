@@ -8,6 +8,7 @@ def encode_inst(opcode, op):
 JMP, WAIT, SHIFT, SET_PIN, SET_X, PULL, DELAY, INV = range(8)
 
 async def load_instruction(dut, inst6):
+    # Load full 6-bit instruction on ui_in[7:2] in one STROBE pulse (PROG_MODE=1)
     dut.ui_in.value = (inst6 << 2) | 0x01
     await RisingEdge(dut.clk)
     dut.ui_in.value = (inst6 << 2) | 0x03  # STROBE = 1
@@ -17,25 +18,26 @@ async def load_instruction(dut, inst6):
 
 @cocotb.test()
 async def test_project(dut):
-    clock = Clock(dut.clk, 20, unit="ns")
+    dut._log.info("Start")
+    clock = Clock(dut.clk, 40, unit="ns")  # 25 MHz
     cocotb.start_soon(clock.start())
 
+    # Reset
+    dut._log.info("Reset")
     dut.rst_n.value = 0
     dut.ui_in.value = 0
     await ClockCycles(dut.clk, 5)
     dut.rst_n.value = 1
     await RisingEdge(dut.clk)
 
-    # 4-Instruction Full-Duplex SPI Mode 0 Loop:
+    # 3-Instruction Full-Duplex SPI Mode 0 Loop:
     # Slot 0: SHIFT (auto-pull=1, side SCK=0, in_pin=PIO_IN[0])
     # Slot 1: SET_PIN (op[2]=1 -> SCK=1 only, preserve MOSI)
     # Slot 2: JMP (jump back 2 slots to Slot 0)
-    # Slot 3: NOP (SET_X 0)
     prog = [
-        encode_inst(SHIFT,   0b100),  # auto-pull=1, side=0, in_pin=0
-        encode_inst(SET_PIN, 0b110),  # raise SCK=1 without overwriting MOSI
-        encode_inst(JMP,     0b000),  # loop back 2 slots to Slot 0
-        encode_inst(SET_X,   0b000),  # filler
+        encode_inst(SHIFT,   0b100),  # Slot 0: auto-pull=1, side=0, in_pin=0
+        encode_inst(SET_PIN, 0b110),  # Slot 1: raise SCK=1 without overwriting MOSI
+        encode_inst(JMP,     0b000),  # Slot 2: loop back 2 slots to Slot 0
     ]
 
     for inst in prog:
@@ -49,7 +51,7 @@ async def test_project(dut):
     miso_b3 = (miso_nib >> 3) & 1
     dut.ui_in.value = (tx_nib << 4) | (miso_b3 << 2) | 0x02
     await RisingEdge(dut.clk)
-    dut.ui_in.value = (miso_b3 << 2)  # Drop STROBE; Slot 0 just executed!
+    dut.ui_in.value = (miso_b3 << 2)  # Drop STROBE; Slot 0 just executed
 
     mosi_captured = 0
     for bit_idx in range(4):
