@@ -2,22 +2,21 @@
 
 # microPIO
 
-- [Read the documentation for project](docs/info.md)
+A tiny programmable-I/O engine for the Tiny Tapeout micro tile (clk, rst_n, 8 inputs, 8 outputs, no bidirectional pins).
+Three 6-bit instructions run in a ring, one per clock, and bit-bang two output pins with exact timing: SPI, UART-like
+serial, PWM and similar protocols, with no CPU.
 
-## What is Tiny Tapeout?
+- 8 opcodes: `JMP` / `JMP x--`, `WAIT`, `SHIFT` (with auto-pull), `SET_PIN` (with side-set), `SET_X`, `PULL`, `DELAY`, `INV`
+- a shared 4-bit shift register on `uo[7:4]`, `SR_DONE` and `STALLED` status outputs
+- the program is loaded through the input pins (PROG_MODE + STROBE), three instructions, no external memory
+- [Datasheet: instruction set, programming procedure, SPI example, pins](docs/info.md)
+- `src/project.v`: one file, `tt_um_micro_pio`, 29 flip-flops, about 1850 um2 in a rough yosys + sky130 estimate
+- `test/`: `make -B` runs directed tests and random programs against a cycle-exact Python model (`test/model.py`)
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
 
-To learn more and get started, visit https://tinytapeout.com.
+## About Tiny Tapeout
 
-## Set up your Verilog project
-
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
-
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
+Tiny Tapeout is an educational project that makes it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip. Learn more at https://tinytapeout.com.
 
 ## Enable GitHub actions to build the results page
 

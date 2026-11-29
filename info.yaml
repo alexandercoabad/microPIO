@@ -3,7 +3,7 @@ project:
   title:        "microPIO"      # Project title
   author:       "Alexander Co Abad"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "4-instruction programmable I/O (PIO) engine for custom serial protocols and deterministic timing"      # One line description of what your project does
+  description:  "Tiny programmable-I/O engine: a 3-slot, 8-opcode program ring that bit-bangs custom serial protocols (SPI, UART-like, PWM) with deterministic timing"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     50000000  # Clock frequency in Hz (or 0 if not applicable)
 
@@ -25,22 +25,22 @@ pinout:
   # Inputs
   ui[0]: "PROG_MODE"
   ui[1]: "STROBE / TX_VALID"
-  ui[2]: "PIO_IN[0]"
-  ui[3]: "PIO_IN[1]"
-  ui[4]: "DATA_IN[0] / INST[0]"
-  ui[5]: "DATA_IN[1] / INST[1]"
-  ui[6]: "DATA_IN[2] / INST[2]"
-  ui[7]: "DATA_IN[3] / INST[3]"
+  ui[2]: "PIO_IN[0] / INST[0]"
+  ui[3]: "PIO_IN[1] / INST[1]"
+  ui[4]: "DATA_IN[0] / INST[2]"
+  ui[5]: "DATA_IN[1] / INST[3]"
+  ui[6]: "DATA_IN[2] / INST[4]"
+  ui[7]: "DATA_IN[3] / INST[5]"
 
   # Outputs
-  uo[0]: "PIO_OUT[0]"
-  uo[1]: "PIO_OUT[1] (SIDE)"
-  uo[2]: "TX_READY"
-  uo[3]: "RX_READY"
-  uo[4]: "RX_DATA[0]"
-  uo[5]: "RX_DATA[1]"
-  uo[6]: "RX_DATA[2]"
-  uo[7]: "RX_DATA[3]"
+  uo[0]: "PIO_OUT[0] (MOSI)"
+  uo[1]: "PIO_OUT[1] (SIDE / SCK)"
+  uo[2]: "SR_DONE"
+  uo[3]: "STALLED"
+  uo[4]: "SR[0]"
+  uo[5]: "SR[1]"
+  uo[6]: "SR[2]"
+  uo[7]: "SR[3]"
 
   # Bidirectional pins
   uio[0]: ""

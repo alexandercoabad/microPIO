@@ -1,8 +1,26 @@
+/*
+ * microPIO: a tiny programmable-I/O engine (in the spirit of the RP2040 PIO) for the
+ * Tiny Tapeout micro tile. Three 6-bit instructions run in a ring, one per clock.
+ *
+ *   instruction = {opcode[2:0], operand[2:0]}
+ *   0 JMP     op[2]=0: jump back one slot   op[2]=1: if X != 0 then X-- and jump back one slot
+ *   1 WAIT    stall until PIO_IN[op[0]] == op[1]
+ *   2 SHIFT   op[2]=auto-pull  op[1]=SIDE (-> PIO_OUT[1])  op[0]=input pin
+ *             shift SR left, bit 3 -> PIO_OUT[0], PIO_IN[op[0]] -> SR[0]
+ *   3 SET_PIN op[2]=0: PIO_OUT = op[1:0]   op[2]=1: PIO_OUT[1] = op[1] only
+ *   4 SET_X   X = op[1:0]
+ *   5 PULL    stall until STROBE rises, then SR = DATA_IN
+ *   6 DELAY   hold while X != 0 (X--); when X = 0 load X = op[1:0] and go on
+ *   7 INV     SR = ~SR
+ * Programming: PROG_MODE = 1, put an instruction on ui_in[7:2] and pulse STROBE; three
+ * pulses fill the ring (the first instruction loaded runs first). See docs/info.md.
+ */
+
 `default_nettype none
 
 module tt_um_micro_pio (
-    input  wire [7:0] ui_in,    // [0]=PROG_MODE, [1]=STROBE, [3:2]=PIO_IN/INST[1:0], [7:4]=DATA/INST[5:2]
-    output wire [7:0] uo_out,   // [1:0]=PIO_OUT, [2]=SR_DONE, [3]=STALLED, [7:4]=SR_DATA
+    input  wire [7:0] ui_in,    // [0]=PROG_MODE, [1]=STROBE, [3:2]=PIO_IN / INST[1:0], [7:4]=DATA_IN / INST[5:2]
+    output wire [7:0] uo_out,   // [1:0]=PIO_OUT, [2]=SR_DONE, [3]=STALLED, [7:4]=SR[3:0]
     input  wire       clk,
     input  wire       rst_n
 );
@@ -43,13 +61,16 @@ module tt_um_micro_pio (
     wire auto_stall = (opcode == OP_SHIFT) && op[2] && sr_done && !strobe_rise;
     wire stalled    = wait_stall || pull_stall || auto_stall;
 
+    // JMP goes back one slot: unconditionally (op[2] = 0) or while X != 0 (op[2] = 1)
+    wire jmp_take   = (opcode == OP_JMP) && (!op[2] || x_reg != 2'd0);
+
     always @(posedge clk) begin
         if (prog_mode) begin
             if (strobe_rise)
                 imem <= {prog_inst, imem[17:6]};
         end else if (!stalled) begin
-            if (opcode == OP_JMP && !op[2])
-                imem <= {imem[11:0], imem[17:12]}; // Jump back 2 slots (loop body)
+            if (jmp_take)
+                imem <= {imem[11:0], imem[17:12]}; // Jump back one slot (= ring position + 2)
             else if (opcode == OP_DELAY && x_reg != 2'd0)
                 imem <= imem;                      // Hold current instruction during delay
             else
