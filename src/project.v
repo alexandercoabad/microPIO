@@ -11,21 +11,21 @@ module tt_um_micro_pio (
     wire       strobe    = ui_in[1];
     wire [1:0] pio_in    = ui_in[3:2];
     wire [3:0] data_nib  = ui_in[7:4];
-    wire [5:0] prog_inst = ui_in[7:2]; // Full 6-bit instruction loaded in 1 strobe
+    wire [5:0] prog_inst = ui_in[7:2];
 
     reg strobe_d;
     wire strobe_rise = strobe & ~strobe_d;
 
-    // 4 x 6-bit rotating instruction shift-ring (24 FFs, no reset tree needed)
-    reg [23:0] imem;
+    // 3 x 6-bit rotating instruction shift-ring (18 FFs, no reset tree)
+    reg [17:0] imem;
     wire [5:0] inst   = imem[5:0];
     wire [2:0] opcode = inst[5:3];
     wire [2:0] op     = inst[2:0];
 
-    // Minimal datapath & control (13 FFs)
+    // Minimal datapath & control (11 FFs)
     reg [3:0] sr;         // Shared 4-bit shift register (OSR + ISR)
     reg [1:0] bit_cnt;    // 0..3 bit counter
-    reg [2:0] x_reg;      // Loop / delay counter (0..7)
+    reg [1:0] x_reg;      // Loop / delay counter (0..3)
     reg [1:0] pio_out;    // Programmable outputs [1:0]
 
     localparam OP_JMP     = 3'b000,
@@ -46,18 +46,14 @@ module tt_um_micro_pio (
     always @(posedge clk) begin
         if (prog_mode) begin
             if (strobe_rise)
-                imem <= {prog_inst, imem[23:6]};
+                imem <= {prog_inst, imem[17:6]};
         end else if (!stalled) begin
-            if (opcode == OP_JMP) begin
-                if (!op[2])
-                    imem <= {imem[11:0], imem[23:12]}; // Jump back 2 slots (loop body)
-                else
-                    imem <= {imem[5:0], imem[23:6]};   // Advance
-            end else if (opcode == OP_DELAY && x_reg != 3'd0) begin
-                // Hold current instruction while delay counts down
-            end else begin
-                imem <= {imem[5:0], imem[23:6]};       // Normal PC + 1 rotation
-            end
+            if (opcode == OP_JMP && !op[2])
+                imem <= {imem[11:0], imem[17:12]}; // Jump back 2 slots (loop body)
+            else if (opcode == OP_DELAY && x_reg != 2'd0)
+                imem <= imem;                      // Hold current instruction during delay
+            else
+                imem <= {imem[5:0], imem[17:6]};   // Normal PC + 1 rotation
         end
     end
 
@@ -66,29 +62,24 @@ module tt_um_micro_pio (
             strobe_d <= 1'b0;
             sr       <= 4'd0;
             bit_cnt  <= 2'd0;
-            x_reg    <= 3'd0;
+            x_reg    <= 2'd0;
             pio_out  <= 2'd0;
         end else begin
             strobe_d <= strobe;
 
             if (prog_mode) begin
                 bit_cnt <= 2'd0;
-                x_reg   <= 3'd0;
+                x_reg   <= 2'd0;
             end else if (!stalled) begin
                 case (opcode)
                     OP_JMP: begin
-                        if (op[2] && x_reg != 3'd0)
-                            x_reg <= x_reg - 3'd1;
+                        if (op[2] && x_reg != 2'd0)
+                            x_reg <= x_reg - 2'd1;
                     end
-
-                    OP_WAIT: begin
-                        // Advances when pin condition matches
-                    end
-
+                    OP_WAIT: begin end
                     OP_SHIFT: begin
-                        pio_out[1] <= op[1]; // Side-set (e.g., SCK)
+                        pio_out[1] <= op[1];
                         if (sr_done && op[2]) begin
-                            // Auto-pull new nibble and shift MSB immediately
                             pio_out[0] <= data_nib[3];
                             sr         <= {data_nib[2:0], pio_in[op[0]]};
                             bit_cnt    <= 2'd3;
@@ -98,33 +89,24 @@ module tt_um_micro_pio (
                             bit_cnt    <= bit_cnt - 2'd1;
                         end
                     end
-
                     OP_SET_PIN: begin
                         if (op[2])
-                            pio_out[1] <= op[1]; // Toggle SCK only, preserve MOSI
+                            pio_out[1] <= op[1];
                         else
-                            pio_out <= op[1:0];  // Set both pins directly
+                            pio_out <= op[1:0];
                     end
-
-                    OP_SET_X: begin
-                        x_reg <= op;
-                    end
-
+                    OP_SET_X: x_reg <= op[1:0];
                     OP_PULL: begin
                         sr      <= data_nib;
                         bit_cnt <= 2'd0;
                     end
-
                     OP_DELAY: begin
-                        if (x_reg == 3'd0)
-                            x_reg <= op;
+                        if (x_reg == 2'd0)
+                            x_reg <= op[1:0];
                         else
-                            x_reg <= x_reg - 3'd1;
+                            x_reg <= x_reg - 2'd1;
                     end
-
-                    OP_INV: begin
-                        sr <= ~sr;
-                    end
+                    OP_INV: sr <= ~sr;
                 endcase
             end
         end
