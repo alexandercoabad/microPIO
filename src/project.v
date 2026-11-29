@@ -11,12 +11,12 @@ module tt_um_micro_pio (
     wire       strobe    = ui_in[1];
     wire [1:0] pio_in    = ui_in[3:2];
     wire [3:0] data_nib  = ui_in[7:4];
-    wire [5:0] prog_inst = ui_in[7:2]; // Full 6-bit instruction in 1 strobe!
+    wire [5:0] prog_inst = ui_in[7:2]; // Full 6-bit instruction loaded in 1 strobe
 
     reg strobe_d;
     wire strobe_rise = strobe & ~strobe_d;
 
-    // 4 x 6-bit rotating instruction shift-ring (24 FFs, no reset needed)
+    // 4 x 6-bit rotating instruction shift-ring (24 FFs, no reset tree needed)
     reg [23:0] imem;
     wire [5:0] inst   = imem[5:0];
     wire [2:0] opcode = inst[5:3];
@@ -51,12 +51,10 @@ module tt_um_micro_pio (
             if (opcode == OP_JMP) begin
                 if (!op[2])
                     imem <= {imem[11:0], imem[23:12]}; // Jump back 2 slots (loop body)
-                else if (x_reg != 3'd0)
-                    imem <= {imem[5:0], imem[23:6]};   // Stay on current slot while X != 0
                 else
                     imem <= {imem[5:0], imem[23:6]};   // Advance
             end else if (opcode == OP_DELAY && x_reg != 3'd0) begin
-                // Hold instruction while counting down
+                // Hold current instruction while delay counts down
             end else begin
                 imem <= {imem[5:0], imem[23:6]};       // Normal PC + 1 rotation
             end
@@ -88,7 +86,7 @@ module tt_um_micro_pio (
                     end
 
                     OP_SHIFT: begin
-                        pio_out[1] <= op[1]; // Side-set (e.g. SCK)
+                        pio_out[1] <= op[1]; // Side-set (e.g., SCK)
                         if (sr_done && op[2]) begin
                             // Auto-pull new nibble and shift MSB immediately
                             pio_out[0] <= data_nib[3];
@@ -102,9 +100,10 @@ module tt_um_micro_pio (
                     end
 
                     OP_SET_PIN: begin
-                        pio_out <= op[1:0];
                         if (op[2])
-                            x_reg <= 3'd1; // Optional 1-cycle hold
+                            pio_out[1] <= op[1]; // Toggle SCK only, preserve MOSI
+                        else
+                            pio_out <= op[1:0];  // Set both pins directly
                     end
 
                     OP_SET_X: begin
