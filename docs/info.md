@@ -62,6 +62,24 @@ Run it with `ui[7:4]` = the nibble to send and a rising edge on STROBE. The engi
 (MOSI) with SCK on `PIO_OUT[1]` (three clocks per bit), reads MISO from `PIO_IN[0]`, and after four bits shows
 the received nibble on `uo[7:4]` with `SR_DONE` = 1 and `STALLED` = 1 (waiting for the next STROBE).
 
+### More examples
+
+Each program is three instructions; load it as described under Programming. Full tables, waveforms and notes: `docs/EXAMPLES.md` in the repository.
+
+| Example | Slot 0 | Slot 1 | Slot 2 | Behaviour |
+| :-- | :-- | :-- | :-- | :-- |
+| SPI master, slow clock | `SHIFT` auto-pull, side 0, pin 0 (`0x14`) | `DELAY n` (`0x30` + n) | `SET_PIN` side-set 1 (`0x1E`) | the SPI example with SCK = clk / (n + 3) |
+| Nibble serializer | `SET_X 3` (`0x23`) | `SHIFT` auto-pull (`0x14`) | `JMP x--` (`0x04`) | one STROBE sends one nibble, MSB first, 2 clocks per bit (strobe after clock 0) |
+| PWM, mostly high | `SET_PIN 1` (`0x19`) | `DELAY n` (`0x30` + n) | `SET_PIN 0` (`0x18`) | high n + 2, low 1 clocks |
+| PWM, mostly low | `SET_PIN 1` (`0x19`) | `SET_PIN 0` (`0x18`) | `DELAY n` (`0x30` + n) | high 1, low n + 2 clocks |
+| Triggered pulses | `WAIT PIN1 HIGH` (`0x0B`) | `SET_PIN 1` (`0x19`) | `SET_PIN 0` (`0x18`) | a pulse every 3 clocks while `PIO_IN[1]` is high |
+| SPI slave / receiver | `WAIT PIN1 HIGH` (`0x0B`) | `SHIFT` pin 0 (`0x10`) | `WAIT PIN1 LOW` (`0x09`) | SCK on `PIO_IN[1]`, data on `PIO_IN[0]`; `SR` = the last four bits |
+| Delay line | `SHIFT` (`0x10`) | `SHIFT` (`0x10`) | `SHIFT` (`0x10`) | `PIO_OUT[0]` = `PIO_IN[0]` delayed by four clocks |
+| Sequencer | `SET_PIN 1` (`0x19`) | `SET_PIN 3` (`0x1B`) | `SET_PIN 2` (`0x1A`) | `PIO_OUT` cycles 01, 11, 10 |
+
+Two things to know: a STROBE edge is only seen by the instruction that is executing in that clock (so `PULL` / auto-pull `SHIFT` must already be waiting),
+and the first `DELAY` after reset or programming takes one clock because X starts at 0.
+
 ### Pins
 
 | Pin | Function | Pin | Function |
