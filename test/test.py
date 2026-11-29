@@ -8,7 +8,6 @@ def encode_inst(opcode, op):
 JMP, WAIT, SHIFT, SET_PIN, SET_X, PULL, DELAY, INV = range(8)
 
 async def load_instruction(dut, inst6):
-    # Load full 6-bit instruction on ui_in[7:2] in one STROBE pulse (PROG_MODE=1)
     dut.ui_in.value = (inst6 << 2) | 0x01
     await RisingEdge(dut.clk)
     dut.ui_in.value = (inst6 << 2) | 0x03  # STROBE = 1
@@ -27,14 +26,14 @@ async def test_project(dut):
     dut.rst_n.value = 1
     await RisingEdge(dut.clk)
 
-    # 4-Instruction Full-Duplex SPI Loop:
-    # Slot 0: SHIFT (auto-pull=1, side SCK=0, MISO=PIO_IN[0]) -> setups MOSI, samples MISO
-    # Slot 1: SET_PIN (SCK=1, keep MOSI) -> rising clock edge
+    # 4-Instruction Full-Duplex SPI Mode 0 Loop:
+    # Slot 0: SHIFT (auto-pull=1, side SCK=0, in_pin=PIO_IN[0])
+    # Slot 1: SET_PIN (op[2]=1 -> SCK=1 only, preserve MOSI)
     # Slot 2: JMP (jump back 2 slots to Slot 0)
     # Slot 3: NOP (SET_X 0)
     prog = [
         encode_inst(SHIFT,   0b100),  # auto-pull=1, side=0, in_pin=0
-        encode_inst(SET_PIN, 0b010),  # SCK=1
+        encode_inst(SET_PIN, 0b110),  # raise SCK=1 without overwriting MOSI
         encode_inst(JMP,     0b000),  # loop back 2 slots to Slot 0
         encode_inst(SET_X,   0b000),  # filler
     ]
@@ -45,25 +44,30 @@ async def test_project(dut):
     tx_nib = 0xA
     miso_nib = 0xC
 
-    # Exit PROG_MODE and strobe TX nibble 0xA
-    dut.ui_in.value = (tx_nib << 4) | 0x02
+    # Exit PROG_MODE (bit 0 = 0) and present TX nibble 0xA with STROBE=1 (bit 1 = 1)
+    # Include MISO bit 3 on ui_in[2] since Slot 0 samples MISO on the auto-pull cycle
+    miso_b3 = (miso_nib >> 3) & 1
+    dut.ui_in.value = (tx_nib << 4) | (miso_b3 << 2) | 0x02
     await RisingEdge(dut.clk)
-    dut.ui_in.value = 0x00
+    dut.ui_in.value = (miso_b3 << 2)  # Drop STROBE; Slot 0 just executed!
 
     mosi_captured = 0
     for bit_idx in range(4):
-        miso_bit = (miso_nib >> (3 - bit_idx)) & 1
-        dut.ui_in.value = (miso_bit << 2)
-
-        # Wait for SHIFT execution (SCK goes low on Slot 0, then high on Slot 1)
-        while (int(dut.uo_out.value) & 0x2) != 0:
+        # Wait for SCK (uo_out[1]) to rise (Slot 1), then sample MOSI (uo_out[0])
+        while ((int(dut.uo_out.value) >> 1) & 1) == 0:
             await RisingEdge(dut.clk)
 
         mosi_bit = int(dut.uo_out.value) & 1
         mosi_captured = (mosi_captured << 1) | mosi_bit
 
-        while (int(dut.uo_out.value) & 0x2) == 0:
-            await RisingEdge(dut.clk)
+        # Prepare next MISO bit on ui_in[2] before the next SHIFT cycle
+        next_miso = (miso_nib >> (2 - bit_idx)) & 1 if bit_idx < 3 else 0
+        dut.ui_in.value = (next_miso << 2)
+
+        # Wait for SCK to return low on the next Slot 0 SHIFT cycle
+        if bit_idx < 3:
+            while ((int(dut.uo_out.value) >> 1) & 1) == 1:
+                await RisingEdge(dut.clk)
 
     await RisingEdge(dut.clk)
     rx_nib = (int(dut.uo_out.value) >> 4) & 0xF
